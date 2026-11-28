@@ -230,25 +230,36 @@ function calcularSeriesAproximacion(ejercicio, pesoObjetivo) {
 	// Si el peso de la primera aproximación es mayor o igual al peso objetivo, no hacemos series de aproximación.
 	if (peso1 >= pesoObjetivo) return series;
 
+	let repeticiones1;
+	let descanso1;
+	if (numeroSeries > 1) {
+		repeticiones1 = limitar(Math.round(ejercicio.repeticiones_max + 2), 10, 15);
+		descanso1 = limitar(Math.round(ejercicio.descanso * 0.3), 30, 60);
+	}
+	else {
+		repeticiones1 = limitar(Math.round((ejercicio.repeticiones_min + ejercicio.repeticiones_max) / 2), 8, 15);
+		descanso1 = limitar(Math.round(ejercicio.descanso * 0.5), 30, 90);
+	}
+
 	series.push({
 		peso: peso1,
-		repeticiones: limitar(Math.round((ejercicio.repeticiones_min + ejercicio.repeticiones_max) / 2), 10, 12),
-		descanso: limitar(Math.round(ejercicio.descanso / 2), 45, 90),
+		repeticiones: repeticiones1,
+		descanso: descanso1
 	});
 
 	// Si solo hay una serie, hemos acabado.
 	if (numeroSeries === 1) return series;
 
 	// Segunda aproximación: 70 %.
-	const peso2 = calcularPeso(70, Math.round);
+	const peso2 = calcularPeso(65, Math.round);
 
 	// Si el peso de la segunda aproximación es mayor o igual al peso objetivo o que el de la primera, no hacemos la segunda aproximación.
 	if (peso2 >= pesoObjetivo || peso1 >= peso2) return series;
 
 	series.push({
 		peso: peso2,
-		repeticiones: limitar(Math.trunc(ejercicio.repeticiones_min / 2), 4, 6),
-		descanso: limitar(Math.round(ejercicio.descanso * 0.8), 75, 150),
+		repeticiones: limitar(Math.round((ejercicio.repeticiones_min + ejercicio.repeticiones_max) / 2), 6, 10),
+		descanso: limitar(Math.round(ejercicio.descanso * 0.6), 45, 120)
 	});
 
 	return series;
