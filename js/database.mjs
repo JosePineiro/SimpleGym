@@ -14,11 +14,16 @@
 // Datos:    guardarHistorial(registros) / cargarHistorial()
 //           guardarEjercicios(obj)      / cargarEjercicios()
 // Sesión:   iniciarSesion(proveedor) / cerrarSesion()
+//           iniciarSesionConClave(nombre, clave, confirmarAlta)
 //           alCambiarSesion(callback)
+//
+// Usuario y contraseña: usa el proveedor "Correo electrónico/contraseña" de Firebase Auth con un
+// correo ficticio (nombre@DOMINIO_USUARIOS). La cuenta se crea desde la app la primera vez que se entra.
 
 import { getApp, getApps, initializeApp } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
 import {
-	GoogleAuthProvider, getAuth, getRedirectResult, OAuthProvider, onAuthStateChanged, signInWithPopup, signInWithRedirect, signOut,
+	createUserWithEmailAndPassword, GoogleAuthProvider, getAuth, getRedirectResult, OAuthProvider, onAuthStateChanged,
+	signInWithEmailAndPassword, signInWithPopup, signInWithRedirect, signOut,
 } from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
 import {
 	Bytes, doc, getDocFromCache, getDocFromServer, initializeFirestore,
@@ -38,7 +43,7 @@ const firebaseConfig = {
 // con la nube (refresco de la caché o escritura confirmada por el servidor).
 const CLAVE_SESION_DIA = "fitnessDB.sesionDia";
 const VALIDEZ_CACHE_MS = 120 * 60 * 1000; // 2 horas
-const MSG_SIN_SESION = "Sesión no iniciada. Llama a iniciarSesion(proveedor) desde un botón.";
+const MSG_SIN_SESION = "Sesión no iniciada. Entra con tu cuenta desde el panel principal.";
 const MSG_SIN_CONEXION = "Esta operación necesita conexión a internet.";
 
 const COL_USUARIOS = "users";
@@ -53,6 +58,25 @@ const CODIGOS_USAR_REDIRECCION = ["auth/popup-blocked", "auth/operation-not-supp
 const PROVEEDORES = {
 	google: () => new GoogleAuthProvider(),
 	microsoft: () => new OAuthProvider("microsoft.com"),
+};
+
+// Dominio del correo ficticio de los usuarios con contraseña. NO cambiarlo: dejarían de poder entrar.
+const DOMINIO_USUARIOS = "simplegym-8e10e.firebaseapp.com";
+// Letras sin tilde y números, con puntos, guiones o guiones bajos intercalados.
+const PATRON_USUARIO = /^[a-z0-9]+([._-][a-z0-9]+)*$/;
+// Con la protección contra enumeración de correos, "no existe" y "clave errónea" dan el mismo código.
+const CODIGOS_CREDENCIAL_NO_VALIDA = ["auth/invalid-credential", "auth/invalid-login-credentials", "auth/user-not-found"];
+const MSG_CLAVE_INCORRECTA = "Usuario o contraseña incorrectos.";
+const MENSAJES_ERROR_CLAVE = {
+	"auth/email-already-in-use": MSG_CLAVE_INCORRECTA,
+	"auth/wrong-password": MSG_CLAVE_INCORRECTA,
+	"auth/weak-password": "La contraseña es demasiado débil (mínimo 6 caracteres).",
+	"auth/password-does-not-meet-requirements": "La contraseña no cumple los requisitos de seguridad.",
+	"auth/operation-not-allowed": "El acceso con contraseña no está activado en Firebase.",
+	"auth/admin-restricted-operation": "La creación de usuarios nuevos está desactivada en Firebase.",
+	"auth/user-disabled": "Este usuario está deshabilitado.",
+	"auth/too-many-requests": "Demasiados intentos. Espera unos minutos.",
+	"auth/network-request-failed": MSG_SIN_CONEXION,
 };
 
 /* ------------------------------------------------------------------ */
@@ -280,9 +304,33 @@ function publicar(resumen) {
  */
 function resumirUsuario(usuario) {
 	return usuario && {
-		uid: usuario.uid, nombre: usuario.displayName, email: usuario.email,
+		uid: usuario.uid, nombre: usuario.displayName || emailAUsuario(usuario.email), email: usuario.email,
 		foto: usuario.photoURL, proveedor: usuario.providerData[0]?.providerId ?? null,
 	};
+}
+
+/**
+ * @brief Convierte un nombre de usuario en el correo ficticio que usa Firebase Auth.
+ * @param {string} nombre Nombre de usuario (no distingue mayúsculas).
+ * @returns {string} Correo ficticio.
+ * @throws {Error} Si el nombre no es válido.
+ */
+function usuarioAEmail(nombre) {
+	const limpio = String(nombre).trim().toLowerCase();
+	if (limpio.length < 3 || limpio.length > 30 || !PATRON_USUARIO.test(limpio))
+		throw new Error("Usuario no válido: de 3 a 30 letras (sin tildes ni ñ) o números; admite . _ - intercalados.");
+	return `${limpio}@${DOMINIO_USUARIOS}`;
+}
+
+/**
+ * @brief Obtiene el nombre a mostrar a partir del correo.
+ * @param {string|null} email Correo de la cuenta.
+ * @returns {string} Nombre de usuario si el correo es ficticio; si no, el correo (o "Usuario").
+ */
+function emailAUsuario(email) {
+	const sufijo = `@${DOMINIO_USUARIOS}`;
+	if (email?.endsWith(sufijo)) return email.slice(0, -sufijo.length);
+	return email || "Usuario";
 }
 
 onAuthStateChanged(auth, notificar);
@@ -383,6 +431,44 @@ export async function iniciarSesion(proveedor) {
 				return null;
 			}
 			throw error;
+		}
+	}
+
+	const usuario = await usuarioValidado();
+	if (!usuario) throw new Error(MSG_SIN_SESION);
+	return resumirUsuario(usuario);
+}
+
+/**
+ * @brief Inicia sesión con usuario y contraseña. Si las credenciales no sirven para entrar,
+ *        pide confirmación y crea el usuario. Si ya hay sesión de Firebase, solo refresca la caché cuando toca.
+ * @param {string} nombre Nombre de usuario.
+ * @param {string} clave Contraseña (mínimo 6 caracteres).
+ * @param {Function} [confirmarAlta] Recibe el nombre y devuelve true si hay que crear el usuario.
+ *        Si se omite, nunca se crean usuarios.
+ * @returns {Promise<Object|null>} Resumen del usuario, o null si no se confirma el alta.
+ * @throws {Error} Si los datos no son válidos, la contraseña es incorrecta o falla Firebase.
+ * @example
+ *   const usuario = await iniciarSesionConClave("ana", "secreto123", (n) => confirm(`¿Crear ${n}?`));
+ */
+export async function iniciarSesionConClave(nombre, clave, confirmarAlta) {
+	await auth.authStateReady();
+
+	if (!auth.currentUser) {
+		const email = usuarioAEmail(nombre);
+		try {
+			try {
+				await signInWithEmailAndPassword(auth, email, clave);
+			} catch (error) {
+				if (!CODIGOS_CREDENCIAL_NO_VALIDA.includes(error.code)) throw error;
+				if (!confirmarAlta) throw new Error(MSG_CLAVE_INCORRECTA);
+				if (!(await confirmarAlta(emailAUsuario(email)))) return null;
+				// Si el usuario ya existía, falla con "email-already-in-use": la clave era errónea.
+				await createUserWithEmailAndPassword(auth, email, clave);
+			}
+		} catch (error) {
+			const mensaje = MENSAJES_ERROR_CLAVE[error.code];
+			throw mensaje ? new Error(mensaje, { cause: error }) : error;
 		}
 	}
 

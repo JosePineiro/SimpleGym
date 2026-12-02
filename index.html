@@ -58,9 +58,25 @@
 					<p class="card-text" id="usuario"></p>
 					<button type="button" class="btn btn-primary" id="btn-validar-google" hidden>Entrar con Google</button>
 					<button type="button" class="btn btn-primary" id="btn-validar-microsoft" hidden>Entrar con Microsoft</button>
+					<button type="button" class="btn btn-primary" id="btn-validar-clave" hidden>Entrar con usuario y contraseña</button>
 					<button type="button" class="btn btn-primary" id="btn-cerrar-sesion" hidden>Desconectar</button>
 				</article>
 			</section>
 		</main>
+		<dialog id="dialogo-clave" aria-labelledby="titulo-clave">
+			<form id="form-clave" class="card">
+				<h2 id="titulo-clave">Usuario y contraseña</h2>
+				<label for="campo-usuario">Usuario</label>
+				<input type="text" id="campo-usuario" autocomplete="username" autocapitalize="none" spellcheck="false"
+					maxlength="30" required>
+				<label for="campo-clave">Contraseña</label>
+				<input type="password" id="campo-clave" autocomplete="current-password" minlength="6" required>
+				<p class="card-text" id="error-clave" role="alert"></p>
+				<div class="btn-panel">
+					<button type="submit" class="btn btn-primary" id="btn-entrar-clave">Entrar</button>
+					<button type="button" class="btn btn-primary" id="btn-cancelar-clave">Cancelar</button>
+				</div>
+			</form>
+		</dialog>
 	</body>
 </html>

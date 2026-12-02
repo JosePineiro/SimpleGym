@@ -6,6 +6,7 @@ import {
 	guardarEjercicios,
 	guardarHistorial,
 	iniciarSesion,
+	iniciarSesionConClave,
 } from "./database.mjs";
 import { esMismoDia, setText } from "./utils.mjs";
 
@@ -356,6 +357,49 @@ async function inicializar() {
 	}
 }
 
+// ---- Acceso con usuario y contraseña ----
+
+/**
+ * @brief Abre el diálogo de usuario y contraseña con los campos vacíos.
+ */
+function abrirDialogoClave() {
+	document.getElementById("form-clave").reset();
+	setText("error-clave", "");
+	document.getElementById("dialogo-clave").showModal();
+}
+
+/**
+ * @brief Valida al usuario con los datos del formulario. Cierra el diálogo si entra correctamente.
+ *
+ * @param {Event} event Evento `submit` del formulario.
+ * @returns {Promise<void>} Promesa que se resuelve cuando termina el intento.
+ */
+async function entrarConClave(event) {
+	event.preventDefault();
+
+	const botonEntrar = document.getElementById("btn-entrar-clave");
+	botonEntrar.disabled = true; // evita envíos dobles
+	setText("error-clave", "");
+
+	try {
+		const usuario = await iniciarSesionConClave(
+			document.getElementById("campo-usuario").value,
+			document.getElementById("campo-clave").value,
+			(nombre) => confirm(
+				`No se ha podido entrar como "${nombre}".\n\n` +
+				"Si es tu primera vez, pulsa Aceptar para crear el usuario.\n" +
+				"Si ya lo tenías, pulsa Cancelar y revisa los datos.",
+			),
+		);
+		if (usuario) document.getElementById("dialogo-clave").close();
+	} catch (error) {
+		console.error(error);
+		setText("error-clave", error?.message || String(error));
+	} finally {
+		botonEntrar.disabled = false;
+	}
+}
+
 // ---- Sesión y pantalla principal ----
 
 /**
@@ -376,12 +420,15 @@ async function alCambiarEstadoSesion(usuario) {
 	// Mostrar/ocultar botones de login y desconexión según el estado.
 	document.getElementById("btn-validar-google").hidden = validado;
 	document.getElementById("btn-validar-microsoft").hidden = validado;
+	document.getElementById("btn-validar-clave").hidden = validado;
 	document.getElementById("btn-cerrar-sesion").hidden = !validado;
 	if (usuario) {
 		setText("usuario", `${usuario.nombre}`);
 	} else {
 		setText("usuario", "Valida tu cuenta.");
 	}
+
+	if (validado) document.getElementById("dialogo-clave").close();
 
 	// Abortamos la inicialización hasta que haya sesión vigente.
 	if (!validado) return;
@@ -398,6 +445,9 @@ document.getElementById("btn-importar-JSON").addEventListener("change", importar
 document.getElementById("btn-exportar-JSON").addEventListener("click", exportarJSON);
 document.getElementById("btn-validar-google").addEventListener("click", () => iniciarSesion("google"));
 document.getElementById("btn-validar-microsoft").addEventListener("click", () => iniciarSesion("microsoft"));
+document.getElementById("btn-validar-clave").addEventListener("click", abrirDialogoClave);
+document.getElementById("form-clave").addEventListener("submit", entrarConClave);
+document.getElementById("btn-cancelar-clave").addEventListener("click", () => document.getElementById("dialogo-clave").close());
 document.getElementById("btn-cerrar-sesion").addEventListener("click", async () => {
 	try {
 		await cerrarSesion();
